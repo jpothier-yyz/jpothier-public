@@ -1,0 +1,39 @@
+  # -------------------------------------------------------------- backup jobs
+
+  - name: backups
+    rules:
+      # Last run failed (non-zero exit, or started and never completed)
+      - alert: BackupJobFailed
+        expr: backup_last_success{exported_job!=""} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job_type }} backup {{ $labels.exported_job }} on {{ $labels.host }} failed"
+          description: >-
+            Last exit code {{ with query (printf "backup_last_exit_code{exported_job=%q,host=%q,job_type=%q}" $labels.exported_job $labels.host $labels.job_type) }}{{ . | first | value | printf "%.0f" }}{{ else }}unknown{{ end }}.
+
+      # Overdue according to the job's own schedule, so weekly or monthly jobs don't false-alarm
+      - alert: BackupJobStale
+        expr: |
+          # a scheduled slot passed 2h ago with no finished run (includes skipped runs)
+          (
+            (backup_last_run_timestamp_seconds < backup_last_due_timestamp_seconds)
+            and (time() - backup_last_due_timestamp_seconds > 2 * 3600)
+          )
+          # the next-run time is long past, meaning the metrics script has stopped
+          or (
+            (backup_last_run_timestamp_seconds < backup_next_run_timestamp_seconds)
+            and (time() - backup_next_run_timestamp_seconds > 26 * 3600)
+          )
+          # no known schedule (cron jobs): assume daily
+          or (
+            ((time() - backup_last_run_timestamp_seconds{exported_job!=""}) > 26 * 3600
+              unless backup_next_run_timestamp_seconds)
+            and backup_last_success == 1
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job_type }} backup {{ $labels.exported_job }} on {{ $labels.host }} is overdue"
