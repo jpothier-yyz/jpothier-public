@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Read UGOS cloud and sync run history (read-only) and write node_exporter metrics."""
 
 from __future__ import annotations
